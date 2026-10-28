@@ -1,0 +1,81 @@
+from opensearchpy import OpenSearch, RequestsHttpConnection
+
+# --- CONFIGURATION ---
+# Replace with your OpenSearch cluster URL (e.g., 'https://search.mycompany.internal:9200')
+HOST = "https://your-opensearch-cluster-url:9200"
+
+# Define your users and passwords
+USERS = {
+    "Admin User": {"username": "admin_username", "password": "admin_password"},
+    "Normal User": {"username": "normal_username", "password": "normal_password"},
+}
+
+# Use True if your cluster uses self-signed SSL certificates (common in internal enterprise environments)
+USE_SSL = True
+VERIFY_CERTS = False  # Set to True if you have valid internal CA certificates installed
+
+
+def test_user_permissions(role_name, creds):
+    print(f"\n==============================")
+    print(f"Testing User: [{role_name}] ({creds['username']})")
+    print(f"==============================")
+
+    client = OpenSearch(
+        hosts=[HOST],
+        http_auth=(creds["username"], creds["password"]),
+        use_ssl=USE_SSL,
+        verify_certs=VERIFY_CERTS,
+        connection_class=RequestsHttpConnection,
+    )
+
+    # 1. Test basic connection / cluster health
+    try:
+        health = client.cluster.health()
+        print(f"✅ Connection successful!")
+        print(f"   - Cluster Name: {health.get('cluster_name')}")
+        print(f"   - Status: {health.get('status')}")
+    except Exception as e:
+        print(f"❌ Connection failed: {e}")
+        return
+
+    # 2. Check if user can create indexes (Test with a dry-run or temporary index)
+    test_index_name = "test-privilege-check-index"
+    try:
+        # Check if test index already exists and clean it up
+        if client.indices.exists(index=test_index_name):
+            client.indices.delete(index=test_index_name)
+
+        # Attempt to create an index (schemas are defined during index creation in OpenSearch)
+        response = client.indices.create(
+            index=test_index_name,
+            body={
+                "settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0}},
+                "mappings": {
+                    "properties": {
+                        "title": {"type": "text"},
+                        "timestamp": {"type": "date"},
+                    }
+                },
+            },
+        )
+
+        if response.get("acknowledged"):
+            print(
+                f"✅ Index Creation: ALLOWED (Successfully created '{test_index_name}')"
+            )
+
+            # Clean up by deleting the test index
+            client.indices.delete(index=test_index_name)
+            print(f"   - Cleaned up test index.")
+        else:
+            print(f"⚠️ Index Creation: Response was not acknowledged.")
+
+    except Exception as e:
+        print(
+            f"❌ Index Creation: DENIED or Failed. (Reason: {str(e).strip()})"
+        )
+
+
+if __name__ == "__main__":
+    for role, credentials in USERS.items():
+        test_user_permissions(role, credentials)
