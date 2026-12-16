@@ -1,0 +1,103 @@
+# Werte für das Chart bhb-rag. Alles, was sich je Umgebung ändert, steht hier. Keine Geheimnisse in dieser Datei.
+# PRÜFEN = vor dem ersten Installieren ersetzen oder bestätigen.
+# Der Namespace steht nicht hier: er kommt beim Installieren aus "-n NAMESPACE".
+
+image:
+  registry: registry.example.internal/bhb         # PRÜFEN: Registry mit Pfad, ohne Image-Namen
+  tag: "0.1.0"                                    # gilt für beide Images
+  pullPolicy: Always                              # bei jedem Start neu holen: gleicher Tag, neuer Inhalt
+  pullSecret: ""                                  # Name eines Pull-Secrets, nur bei Registry mit Anmeldung
+
+# Die Ontologie wird zur ConfigMap bhb-ontology. Der Inhalt kommt beim Installieren aus der Datei:
+#   --set-file ontology.content=user-manual-books/handbuch_daten/Ontologie/ontology.yaml
+ontology:
+  content: ""
+
+# ---------------------------------------------------------------------------------------------------------- Chat
+chat:
+  secretName: chat-system-secrets                 # von Hand angelegt (README.md), nicht Teil des Charts
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}          # zählt gegen die Quota des Namespace
+    limits: {cpu: "1", memory: 1Gi}
+  config:                                         # wird zur ConfigMap chat-system-config: ein Eintrag = eine Variable
+    # Benutzer: der Filter der Anmeldung setzt die Header. Ohne Header gibt es keinen Zugang.
+    # Test ohne Anmeldung: die Variante in deploy/k8s benutzen (USERS__ADAPTER "env", USERS__DEV_USER "test").
+    USERS__ADAPTER: "header"
+    USERS__HEADER_USER: "X-Forwarded-User"        # PRÜFEN: welchen Header setzt der Filter? (README.md, Offen)
+    USERS__HEADER_EMAIL: "X-Forwarded-Email"      # PRÜFEN
+    USERS__HEADER_GROUPS: "X-Forwarded-Groups"    # PRÜFEN
+    USERS__MAX_TURNS: "10"
+    # Gespräche: SQLite im Pod (emptyDir), bei jedem Neustart leer
+    CHAT__DB__URL: "sqlite:///./data/chat.db"
+    # OpenSearch (nur lesen)
+    RAG__OPENSEARCH__URL: "https://OPENSEARCH_HOST:9200"          # PRÜFEN
+    RAG__OPENSEARCH__USERNAME: "bhb_reader"
+    RAG__OPENSEARCH__VERIFY_CERTS: "false"        # Testumgebung: Zertifikat wird nicht geprüft
+    RAG__INDEX__PREFIX: "bhb"
+    RAG__ONTOLOGY__PATH: "/ontology/ontology.yaml"
+    # Embeddings: gleiches Modell wie im Index
+    RAG__EMBEDDING__BASE_URL: "http://EMBEDDING_HOST:PORT/v1"     # PRÜFEN
+    RAG__EMBEDDING__MODEL: "embeddinggemma:latest"
+    RAG__EMBEDDING__DIM: "768"
+    RAG__EMBEDDING__QUERY_PREFIX: "task: search result | query: "
+    # Sprachmodell
+    RAG__LLM__BASE_URL: "http://LLM_HOST:PORT/v1"                 # PRÜFEN
+    RAG__LLM__MODEL: "LLM_MODEL"                                  # PRÜFEN
+
+# -------------------------------------------------------------------------------------------------------- Ingest
+ingest:
+  enabled: true                                   # false = nur der Chat wird installiert
+  secretName: ingest-service-secrets              # von Hand angelegt (README.md)
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 768Mi}            # ein 50-MB-PDF liegt kurz dreifach im Speicher
+  config:                                         # wird zur ConfigMap ingest-service-config
+    INGEST__DGS__URL: "http://dgs:8080"           # Service des docling-graph-service im selben Namespace
+    INGEST__DGS__TIMEOUT_S: "3600"                # >= DGS__SERVICE__REQUEST_DEADLINE_S
+    INGEST__ONTOLOGIES: '{"bhb": "/ontology/ontology.yaml"}'
+    OSI__ONTOLOGY__PATH: "/ontology/ontology.yaml"
+    INGEST__DEFAULT_PREFIX: "bhb"
+    INGEST__MAX_UPLOAD_MB: "50"
+    # OpenSearch (schreiben)
+    OSI__OPENSEARCH__URL: "https://OPENSEARCH_HOST:9200"          # PRÜFEN
+    OSI__OPENSEARCH__USERNAME: "bhb_writer"
+    OSI__OPENSEARCH__VERIFY_CERTS: "false"
+
+# ----------------------------------------------------------------------------------------------- Zugang von außen
+# Ein VirtualService entsteht nur, wenn ein Hostname eingetragen ist.
+virtualService:
+  gateway: ""                                     # PRÜFEN: "NAMESPACE/NAME" des Istio-Gateways
+  chatHost: ""                                    # PRÜFEN: Hostname des Chats, ohne https://
+  loginPath: true                                 # /oauth2/ geht an den Anmelde-Dienst (Callback). PRÜFEN
+  ingestHost: ""                                  # nur wenn die Ingest-API von außen erreichbar sein soll
+  ingestTimeout: 3600s                            # ein Aufruf läuft, bis das Buch indexiert ist
+
+# Wer darf die Pods erreichen: die Pods des Gateways und alle Pods im eigenen Namespace.
+# Erst einschalten, wenn der Zugang über das Gateway funktioniert. Eine falsche Regel sperrt den Zugang komplett.
+networkPolicy:
+  enabled: false
+  gatewayNamespace: ""                            # leer = Gateway-Pods in jedem Namespace. PRÜFEN: Namespace eintragen
+  gatewayLabels: {istio: ingressgateway}          # steht im Gateway-Objekt unter spec.selector
+
+# ------------------------------------------------------------------------------------------- Anmeldung (Chart authz)
+# Werte für die Abhängigkeit authz (Chart.yaml). Aufbau wie im Beispiel der Organisation, Modus mit mehreren Filtern:
+# "defaults" gilt für jeden Eintrag unter "filters"; ein Eintrag kann einzelne Werte überschreiben.
+authz:
+  defaults:
+    authentication:
+      enabled: true
+      serviceName: CORE_AUTHENTICATION_SERVICE    # PRÜFEN: Name des Service des Anmelde-Dienstes (oc get svc)
+      port: 4180
+      timeout: 1.5s
+    authorization:
+      enabled: false                              # PRÜFEN: erst "true", wenn OPA im Pod läuft (README.md, Offen)
+      opa:
+        host: 127.0.0.1
+        ports:
+          envoy: 9191
+  filters:
+    - name: chat-system                           # -> EnvoyFilter chat-system-envoyfilter
+      workloadSelector:
+        labels:
+          app: chat-system                        # Label am Pod des Chats (templates/deployment.yaml)
+    # ingest-service steht hier nicht: die Ingest-API prüft X-API-Key selbst.

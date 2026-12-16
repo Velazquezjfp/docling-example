@@ -1,0 +1,32 @@
+# Einstellungen ohne Geheimnisse (aus values.yaml) und die Ontologie. Passwörter und API-Keys stehen in den Secrets.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-system-config
+  labels: {app.kubernetes.io/name: chat-system, app.kubernetes.io/part-of: bhb-rag}
+data:
+  {{- range $key, $value := .Values.chat.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+---
+# Die Ontologie als Datei /ontology/ontology.yaml in beiden Pods. Der Inhalt kommt aus --set-file ontology.content=…
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bhb-ontology
+  labels: {app.kubernetes.io/part-of: bhb-rag}
+data:
+  {{- $fehlt := "ontology.content fehlt: --set-file ontology.content=PFAD/ontology.yaml angeben" }}
+  ontology.yaml: {{ required $fehlt .Values.ontology.content | toJson }}
+{{- if .Values.ingest.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingest-service-config
+  labels: {app.kubernetes.io/name: ingest-service, app.kubernetes.io/part-of: bhb-rag}
+data:
+  {{- range $key, $value := .Values.ingest.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}

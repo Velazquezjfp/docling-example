@@ -1,0 +1,52 @@
+# Wer darf die Pods erreichen: die Pods des Gateways und alle Pods im eigenen Namespace. Ausgehender Verkehr bleibt
+# offen. Ohne diese Regeln darf jeder Pod im Cluster die Dienste aufrufen. Aus, solange networkPolicy.enabled false ist.
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chat-system-ingress
+  labels: {app.kubernetes.io/name: chat-system, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: chat-system}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # Beide Angaben in einem Eintrag gelten zusammen: Pods mit diesem Label im genannten Namespace.
+        - namespaceSelector:
+            {{- if .Values.networkPolicy.gatewayNamespace }}
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.networkPolicy.gatewayNamespace }}}
+            {{- else }}
+            {}
+            {{- end }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.gatewayLabels | nindent 14 }}
+        - podSelector: {}                              # alle Pods im eigenen Namespace
+      ports: [{port: 8501}]
+{{- if .Values.ingest.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingest-service-ingress
+  labels: {app.kubernetes.io/name: ingest-service, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: ingest-service}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            {{- if .Values.networkPolicy.gatewayNamespace }}
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.networkPolicy.gatewayNamespace }}}
+            {{- else }}
+            {}
+            {{- end }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.gatewayLabels | nindent 14 }}
+        - podSelector: {}                              # alle Pods im eigenen Namespace
+      ports: [{port: 8090}]
+{{- end }}
+{{- end }}

@@ -1,0 +1,20 @@
+# Feste Namen und Ports im Cluster: http://chat-system:8501 und http://ingest-service:8090.
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-system
+  labels: {app.kubernetes.io/name: chat-system, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  selector: {app.kubernetes.io/name: chat-system}     # leitet an alle Pods mit diesem Label weiter
+  ports: [{name: http, port: 8501, targetPort: http}]
+{{- if .Values.ingest.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest-service
+  labels: {app.kubernetes.io/name: ingest-service, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  selector: {app.kubernetes.io/name: ingest-service}
+  ports: [{name: http, port: 8090, targetPort: http}]
+{{- end }}

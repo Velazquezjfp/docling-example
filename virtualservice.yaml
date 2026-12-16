@@ -1,0 +1,39 @@
+# Zugang von außen über das Istio-Gateway. Ein VirtualService entsteht nur, wenn in values.yaml ein Hostname steht.
+{{- if .Values.virtualService.chatHost }}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: chat-system
+  labels: {app.kubernetes.io/name: chat-system, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  hosts: [{{ .Values.virtualService.chatHost | quote }}]
+  gateways: [{{ required "virtualService.gateway fehlt (NAMESPACE/NAME)" .Values.virtualService.gateway | quote }}]
+  http:
+    {{- if .Values.virtualService.loginPath }}
+    # Anmeldung und Callback (https://HOST/oauth2/callback) gehen direkt an den Anmelde-Dienst.
+    - match: [{uri: {prefix: /oauth2/}}]
+      route:
+        - destination:
+            host: {{ .Values.authz.defaults.authentication.serviceName }}
+            port: {number: {{ .Values.authz.defaults.authentication.port }}}
+    {{- end }}
+    # Alles andere geht an den Chat. Der Filter im Pod des Chats prüft vorher die Anmeldung.
+    - route:
+        - destination: {host: chat-system, port: {number: 8501}}
+{{- end }}
+{{- if and .Values.ingest.enabled .Values.virtualService.ingestHost }}
+---
+# Ingest-API von außen: keine Anmeldung davor, nur X-API-Key (docs/OFFENE-PUNKTE.md, Punkt 1).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ingest-service
+  labels: {app.kubernetes.io/name: ingest-service, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  hosts: [{{ .Values.virtualService.ingestHost | quote }}]
+  gateways: [{{ required "virtualService.gateway fehlt (NAMESPACE/NAME)" .Values.virtualService.gateway | quote }}]
+  http:
+    - route:
+        - destination: {host: ingest-service, port: {number: 8090}}
+      timeout: {{ .Values.virtualService.ingestTimeout }}
+{{- end }}

@@ -1,0 +1,121 @@
+# Chat: Streamlit-Oberfläche, SQLite, Suche (OpenSearch lesend), Sprachmodell.
+# Die Namen chat-system und ingest-service sind fest (wie die Images). Das Chart läuft deshalb einmal je Namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-system
+  labels: {app.kubernetes.io/name: chat-system, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  replicas: 1                                      # nicht erhöhen: SQLite und Zähler liegen im Pod
+  strategy: {type: Recreate}                       # bei einem Update: erst den alten Pod beenden, dann den neuen
+  selector:
+    matchLabels: {app.kubernetes.io/name: chat-system}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: chat-system        # muss zum Selector oben und zum Service passen
+        app: chat-system                           # daran erkennt der Filter der Anmeldung den Pod (authz.filters)
+        sidecar.istio.io/inject: "true"            # holt den Proxy des Service Mesh in den Pod
+      annotations:                                 # ändern sich Einstellungen oder Ontologie, startet der Pod neu
+        checksum/config: {{ toJson .Values.chat.config | sha256sum }}
+        checksum/ontology: {{ .Values.ontology.content | sha256sum }}
+    spec:
+      automountServiceAccountToken: false          # der Chat spricht nicht mit der Kubernetes-API
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets: [{name: {{ .Values.image.pullSecret }}}]
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true                         # OpenShift vergibt die Benutzer-ID selbst (Gruppe 0)
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chat-system
+          image: "{{ .Values.image.registry }}/chat-system:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{name: http, containerPort: 8501}]
+          envFrom:                                 # jeder Eintrag von ConfigMap und Secret wird eine Umgebungsvariable
+            - configMapRef: {name: chat-system-config}
+            - secretRef: {name: {{ .Values.chat.secretName }}}
+          resources:
+            {{- toYaml .Values.chat.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true           # schreibbar sind nur die Volumes unten
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: data, mountPath: /app/chat-system/data}
+            - {name: ontology, mountPath: /ontology, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}   # Gespräche gehen bei jedem Neustart verloren (Testphase)
+        - {name: ontology, configMap: {name: bhb-ontology}}
+{{- if .Values.ingest.enabled }}
+---
+# Ingest: API (X-API-Key) -> docling-graph-service -> Indexer -> OpenSearch (schreibend). Hält nichts auf Platte.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest-service
+  labels: {app.kubernetes.io/name: ingest-service, app.kubernetes.io/part-of: bhb-rag}
+spec:
+  replicas: 1                                      # ein Dokument zur Zeit; die Jobliste liegt im Speicher des Pods
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ingest-service}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ingest-service
+        app: ingest-service
+        sidecar.istio.io/inject: "true"
+      annotations:                                 # Achtung: ein Neustart bricht einen laufenden Ingest ab
+        checksum/config: {{ toJson .Values.ingest.config | sha256sum }}
+        checksum/ontology: {{ .Values.ontology.content | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets: [{name: {{ .Values.image.pullSecret }}}]
+      {{- end }}
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ingest-service
+          image: "{{ .Values.image.registry }}/ingest-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{name: http, containerPort: 8090}]
+          envFrom:
+            - configMapRef: {name: ingest-service-config}
+            - secretRef: {name: {{ .Values.ingest.secretName }}}
+          resources:
+            {{- toYaml .Values.ingest.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: ontology, mountPath: /ontology, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: ontology, configMap: {name: bhb-ontology}}
+{{- end }}

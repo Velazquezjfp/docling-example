@@ -1,0 +1,13 @@
+# Chart der Anwendung: chat-system und ingest-service. Der docling-graph-service (dgs) liegt in seinem eigenen Repo.
+apiVersion: v2
+name: bhb-rag
+description: Chat über Betriebshandbücher (chat-system) und Ingest-API (ingest-service)
+type: application
+version: 0.1.0                # Version dieses Charts: erhöhen, wenn sich Dateien im Chart ändern
+appVersion: "0.1.0"           # Version der Anwendung, nur zur Information. Das Image-Tag steht in values.yaml
+dependencies:
+  # Anmeldung: authz legt je Eintrag unter authz.filters (values.yaml) einen EnvoyFilter an.
+  # Nach jeder Änderung hier:  helm dependency update deploy/helm/bhb-rag
+  - name: authz
+    version: "3.0.0"                        # PRÜFEN: neueste stabile Version
+    repository: "oci://HELM_REPO_PFAD"      # PRÜFEN: Pfad OHNE den Chart-Namen. Der Schlüssel heißt "repository"
