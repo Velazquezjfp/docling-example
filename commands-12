@@ -33,3 +33,12 @@ oc logs deploy/AUTH_DEPLOYMENT --tail=30                   # name from: oc get d
 
 # 5. Mesh rules
 oc get authorizationpolicy
+
+
+------------------
+# Is authorization (OPA) on? Which service and port does the filter call?
+helm get values bhb-rag | grep -A3 -E "authorization|authentication"
+
+# Open the page once in the browser, then right away:
+oc logs deploy/chat-system -c istio-proxy --tail=20
+oc logs deploy/AUTH_DEPLOYMENT --tail=30          # name from: oc get deploy
