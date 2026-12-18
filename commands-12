@@ -1,5 +1,8 @@
-
 curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
-  | grep -i '^location' | tr '?&' '\n\n' \
-  | grep -i -E '^redirect_uri=|^client_id=|^scope=|^response_type=' \
-  | sed -e 's/%3A/:/Ig' -e 's/%2F/\//Ig'
+  | tr -d '\r' | grep -i '^location:' | cut -d' ' -f2- | sed -E 's/=[^&]*//g'
+
+oc get deploy -l app=005-core-auth
+oc logs deploy/<NAME> | head -80 | grep -i -E "issuer|provider|oidc|discovery|redirect|scope|error|warn"
+
+curl -s https://<ISSUER>/.well-known/openid-configuration | tr ',' '\n' \
+  | grep -E 'issuer|authorization_endpoint|scopes_supported|code_challenge'
