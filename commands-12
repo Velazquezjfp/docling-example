@@ -14,3 +14,22 @@ curl -skv https://e-ai-cfc.apps.oc6.org.de/ -o /dev/null 2>&1 | grep -E "^< (HTT
 
 # 2. What does the auth chart's VirtualService route?
 oc get virtualservice 005-core-auth-service-virtualservice -o yaml | sed -n '/^spec:/,$p'
+
+
+# 1. Like a browser: a 302 with location pointing to OAM means it works
+curl -sk -o /dev/null -D - -H "Accept: text/html" https://e-ai-cfc.apps.oc6.org.de/ | grep -iE "^(HTTP|location|server)"
+
+# 2. The body: "RBAC: access denied" = cause 4; empty or short text = the filter
+curl -sk https://e-ai-cfc.apps.oc6.org.de/ | head -5
+
+# 3. Authorization on or off, and which service the filter calls
+helm get values bhb-rag | grep -A3 -E "authorization|authentication"
+oc get envoyfilter -o yaml | grep -E "uri:|cluster:|svc|timeout"
+oc get svc | grep -i auth
+
+# 4. Logs while you send one request
+oc logs deploy/chat-system -c istio-proxy --tail=20        # flag UAEX = refused by the login filter
+oc logs deploy/AUTH_DEPLOYMENT --tail=30                   # name from: oc get deploy
+
+# 5. Mesh rules
+oc get authorizationpolicy
