@@ -1,11 +1,12 @@
-# 1. The values of domain and the PKCE method in the request
-curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
-  | tr -d '\r' | grep -i '^location:' | tr '?&' '\n\n' | grep -E '^(domain|code_challenge_method)='
+curl -s "<same URL as in C>" | tr -d ' \t\r\n' \
+  | grep -o -E '"(scopes_supported|code_challenge_methods_supported)":\[[^]]*\]'
 
-# 2. What OAM supports (complete arrays this time)
-curl -s "<same URL as in C>" \
-  | grep -o -E '"(scopes_supported|code_challenge_methods_supported|grant_types_supported)":\[[^]]*\]'
+URL=$(curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
+  | tr -d '\r' | grep -i '^location:' | head -1 | cut -d' ' -f2-)
 
-# 3. Where the auth chart sets these (--all also shows the defaults)
-helm list
-helm get values <AUTH-RELEASE> --all | grep -n -i -E "pkce|challenge|domain|scope"
+# Variant 1: without PKCE
+echo "$URL" | sed -E -e 's/[?&]code_challenge_method=[^&]*//' -e 's/[?&]code_challenge=[^&]*//' \
+                     -e 's#(/authorize)&#\1?#'
+
+# Variant 2: only scope openid
+echo "$URL" | sed -E 's/scope=[^&]*/scope=openid/'
