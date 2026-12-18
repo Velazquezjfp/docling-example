@@ -8,3 +8,9 @@ oc get gateways.networking.istio.io -A -o custom-columns=NS:.metadata.namespace,
 # What our chart and the auth chart created
 oc get virtualservice -o custom-columns=NAME:.metadata.name,GATEWAYS:.spec.gateways,HOSTS:.spec.hosts
 helm get manifest core-auth | grep "^kind:" | sort | uniq -c
+
+# 1. Does the gateway host reach the gateway? Expected: 404 with "server: istio-envoy"
+curl -skv https://e-ai-cfc.apps.oc6.org.de/ -o /dev/null 2>&1 | grep -E "^< (HTTP|server|location)"
+
+# 2. What does the auth chart's VirtualService route?
+oc get virtualservice 005-core-auth-service-virtualservice -o yaml | sed -n '/^spec:/,$p'
