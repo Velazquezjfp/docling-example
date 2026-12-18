@@ -1,0 +1,10 @@
+# Routes: is your old manual Route still there? Is there one (e.g. ai-services) that points to a gateway Service?
+oc get route -o custom-columns=NAME:.metadata.name,HOST:.spec.host,SERVICE:.spec.to.name,PORT:.spec.port.targetPort,TLS:.spec.tls.termination
+
+# Gateway objects: the name goes into virtualService.gateway, the hosts must cover chatHost
+oc get gateways.networking.istio.io -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,SELECTOR:.spec.selector,HOSTS:.spec.servers[*].hosts,PORTS:.spec.servers[*].port.number
+#   (if -A is not allowed, run it without -A)
+
+# What our chart and the auth chart created
+oc get virtualservice -o custom-columns=NAME:.metadata.name,GATEWAYS:.spec.gateways,HOSTS:.spec.hosts
+helm get manifest core-auth | grep "^kind:" | sort | uniq -c
