@@ -1,8 +1,11 @@
+# 1. The values of domain and the PKCE method in the request
 curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
-  | tr -d '\r' | grep -i '^location:' | cut -d' ' -f2- | sed -E 's/=[^&]*//g'
+  | tr -d '\r' | grep -i '^location:' | tr '?&' '\n\n' | grep -E '^(domain|code_challenge_method)='
 
-oc get deploy -l app=005-core-auth
-oc logs deploy/<NAME> | head -80 | grep -i -E "issuer|provider|oidc|discovery|redirect|scope|error|warn"
+# 2. What OAM supports (complete arrays this time)
+curl -s "<same URL as in C>" \
+  | grep -o -E '"(scopes_supported|code_challenge_methods_supported|grant_types_supported)":\[[^]]*\]'
 
-curl -s https://<ISSUER>/.well-known/openid-configuration | tr ',' '\n' \
-  | grep -E 'issuer|authorization_endpoint|scopes_supported|code_challenge'
+# 3. Where the auth chart sets these (--all also shows the defaults)
+helm list
+helm get values <AUTH-RELEASE> --all | grep -n -i -E "pkce|challenge|domain|scope"
