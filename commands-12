@@ -1,22 +1,5 @@
-# 1. Where is each serviceName in your file?
-grep -n -B8 "serviceName" deploy/helm/bhb-rag/values.yaml
-
-# 2. Full paths in the deployed values, including the authz chart's own defaults
-helm get values bhb-rag --all -o json | python3 -c "
-import json, sys
-def walk(o, p=''):
-    if isinstance(o, dict):
-        for k, v in o.items(): walk(v, p + '.' + k)
-    elif isinstance(o, list):
-        for i, v in enumerate(o): walk(v, f'{p}[{i}]')
-    elif p.endswith('serviceName'): print(p, '=', o)
-walk(json.load(sys.stdin))"
-
-# 3. Which value does the authz template use to build the target?
-tar -xzOf deploy/helm/bhb-rag/charts/authz-*.tgz --wildcards '*/templates/*' | grep -n -E "serviceName|outbound"
-
 
 curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
   | grep -i '^location' | tr '?&' '\n\n' \
-  | grep -i -E '^location|^redirect_uri=|^client_id=|^scope=|^response_type=' \
+  | grep -i -E '^redirect_uri=|^client_id=|^scope=|^response_type=' \
   | sed -e 's/%3A/:/Ig' -e 's/%2F/\//Ig'
