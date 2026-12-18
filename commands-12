@@ -1,2 +1,12 @@
-curl -s -o /dev/null https://e-ai-cfc.apps.oc6.org.de/oauth2/callback
-oc logs deploy/chat-system -c istio-proxy --since=1m | grep -c 'oauth2/callback'
+# Gateways and their hosts
+oc get gateways.networking.istio.io -o custom-columns=NAME:.metadata.name,HOSTS:.spec.servers[*].hosts
+
+# VirtualServices: which gateway, which host
+oc get virtualservices -o custom-columns=NAME:.metadata.name,GATEWAYS:.spec.gateways,HOSTS:.spec.hosts
+
+# Login filter and services
+oc get envoyfilter
+oc get svc
+
+# Where the chat sends you
+curl -s -o /dev/null -D - https://e-ai-cfc.apps.oc6.org.de/ | grep -i -E '^HTTP|^location'
