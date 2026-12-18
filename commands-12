@@ -1,8 +1,2 @@
-URL=$(curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
-  | tr -d '\r' | grep -i '^location:' | head -1 | cut -d' ' -f2-)
-
-MIN=$(echo "$URL" | sed -E -e 's/[?&]code_challenge_method=[^&]*//' -e 's/[?&]code_challenge=[^&]*//' \
-        -e 's#(/authorize)&#\1?#' -e 's/scope=[^&]*/scope=openid/')
-
-echo "$MIN"                                            # Variant 3: no PKCE, only openid
-echo "$MIN" | sed 's/e-ai-cfc\.apps/chat-system.apps/'  # Variant 4: plus the old redirect URL
+curl -s -o /dev/null https://e-ai-cfc.apps.oc6.org.de/oauth2/callback
+oc logs deploy/chat-system -c istio-proxy --since=1m | grep -c 'oauth2/callback'
