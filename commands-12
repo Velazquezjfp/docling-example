@@ -1,12 +1,8 @@
-curl -s "<same URL as in C>" | tr -d ' \t\r\n' \
-  | grep -o -E '"(scopes_supported|code_challenge_methods_supported)":\[[^]]*\]'
-
 URL=$(curl -s -o /dev/null -L --max-redirs 5 -D - https://e-ai-cfc.apps.oc6.org.de/ \
   | tr -d '\r' | grep -i '^location:' | head -1 | cut -d' ' -f2-)
 
-# Variant 1: without PKCE
-echo "$URL" | sed -E -e 's/[?&]code_challenge_method=[^&]*//' -e 's/[?&]code_challenge=[^&]*//' \
-                     -e 's#(/authorize)&#\1?#'
+MIN=$(echo "$URL" | sed -E -e 's/[?&]code_challenge_method=[^&]*//' -e 's/[?&]code_challenge=[^&]*//' \
+        -e 's#(/authorize)&#\1?#' -e 's/scope=[^&]*/scope=openid/')
 
-# Variant 2: only scope openid
-echo "$URL" | sed -E 's/scope=[^&]*/scope=openid/'
+echo "$MIN"                                            # Variant 3: no PKCE, only openid
+echo "$MIN" | sed 's/e-ai-cfc\.apps/chat-system.apps/'  # Variant 4: plus the old redirect URL
