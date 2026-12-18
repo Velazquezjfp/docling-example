@@ -1,31 +1,16 @@
-# 1. What exactly does the filter call? (service name, namespace, port, timeout)
-oc get envoyfilter -o yaml | grep -E "cluster|uri|authority|timeout"
+# 1. Where is each serviceName in your file?
+grep -n -B8 "serviceName" deploy/helm/bhb-rag/values.yaml
 
-# 2. The real auth Service and its port
-oc get svc -o custom-columns=NAME:.metadata.name,PORTS:.spec.ports[*].port | grep -i auth
+# 2. Full paths in the deployed values, including the authz chart's own defaults
+helm get values bhb-rag --all -o json | python3 -c "
+import json, sys
+def walk(o, p=''):
+    if isinstance(o, dict):
+        for k, v in o.items(): walk(v, p + '.' + k)
+    elif isinstance(o, list):
+        for i, v in enumerate(o): walk(v, f'{p}[{i}]')
+    elif p.endswith('serviceName'): print(p, '=', o)
+walk(json.load(sys.stdin))"
 
-# 3. Does the chat pod's sidecar know that target, and do connections fail?
-oc exec deploy/chat-system -c istio-proxy -- pilot-agent request GET clusters \
-  | grep -i auth | grep -E "cx_total|cx_connect_fail|health_flags" | head
-
-# 4. Can the chat pod reach the auth service at all? Any "HTTP nnn" means yes; "FAIL" means no
-oc exec deploy/chat-system -c chat-system -- python -c "
-import urllib.request, urllib.error
-try: print(urllib.request.urlopen('http://AUTH_SERVICE:4180/', timeout=5).status)
-except urllib.error.HTTPError as e: print('HTTP', e.code)
-except Exception as e: print('FAIL', e)"
-
-# 5. Does the auth chart bring its own network or mesh rules?
-helm list
-helm get manifest AUTH_RELEASE | grep "^kind:" | sort | uniq -c
-
-
-------------------
-# the name the filter uses
-oc get envoyfilter -o yaml | grep "cluster:"
-
-# the names the sidecar knows
-oc exec deploy/chat-system -c istio-proxy -- pilot-agent request GET clusters | grep -i "core-auth" | cut -d: -f1 | sort -u
-
-# what you set: should be just the short name, e.g. 005-core-auth
-helm get values bhb-rag --all | grep -A8 "authentication:" | grep -E "serviceName|port"
+# 3. Which value does the authz template use to build the target?
+tar -xzOf deploy/helm/bhb-rag/charts/authz-*.tgz --wildcards '*/templates/*' | grep -n -E "serviceName|outbound"
