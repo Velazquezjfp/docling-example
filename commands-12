@@ -18,3 +18,14 @@ except Exception as e: print('FAIL', e)"
 # 5. Does the auth chart bring its own network or mesh rules?
 helm list
 helm get manifest AUTH_RELEASE | grep "^kind:" | sort | uniq -c
+
+
+------------------
+# the name the filter uses
+oc get envoyfilter -o yaml | grep "cluster:"
+
+# the names the sidecar knows
+oc exec deploy/chat-system -c istio-proxy -- pilot-agent request GET clusters | grep -i "core-auth" | cut -d: -f1 | sort -u
+
+# what you set: should be just the short name, e.g. 005-core-auth
+helm get values bhb-rag --all | grep -A8 "authentication:" | grep -E "serviceName|port"
