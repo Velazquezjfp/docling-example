@@ -1,44 +1,20 @@
-# Routes: is your old manual Route still there? Is there one (e.g. ai-services) that points to a gateway Service?
-oc get route -o custom-columns=NAME:.metadata.name,HOST:.spec.host,SERVICE:.spec.to.name,PORT:.spec.port.targetPort,TLS:.spec.tls.termination
+# 1. What exactly does the filter call? (service name, namespace, port, timeout)
+oc get envoyfilter -o yaml | grep -E "cluster|uri|authority|timeout"
 
-# Gateway objects: the name goes into virtualService.gateway, the hosts must cover chatHost
-oc get gateways.networking.istio.io -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,SELECTOR:.spec.selector,HOSTS:.spec.servers[*].hosts,PORTS:.spec.servers[*].port.number
-#   (if -A is not allowed, run it without -A)
+# 2. The real auth Service and its port
+oc get svc -o custom-columns=NAME:.metadata.name,PORTS:.spec.ports[*].port | grep -i auth
 
-# What our chart and the auth chart created
-oc get virtualservice -o custom-columns=NAME:.metadata.name,GATEWAYS:.spec.gateways,HOSTS:.spec.hosts
-helm get manifest core-auth | grep "^kind:" | sort | uniq -c
+# 3. Does the chat pod's sidecar know that target, and do connections fail?
+oc exec deploy/chat-system -c istio-proxy -- pilot-agent request GET clusters \
+  | grep -i auth | grep -E "cx_total|cx_connect_fail|health_flags" | head
 
-# 1. Does the gateway host reach the gateway? Expected: 404 with "server: istio-envoy"
-curl -skv https://e-ai-cfc.apps.oc6.org.de/ -o /dev/null 2>&1 | grep -E "^< (HTTP|server|location)"
+# 4. Can the chat pod reach the auth service at all? Any "HTTP nnn" means yes; "FAIL" means no
+oc exec deploy/chat-system -c chat-system -- python -c "
+import urllib.request, urllib.error
+try: print(urllib.request.urlopen('http://AUTH_SERVICE:4180/', timeout=5).status)
+except urllib.error.HTTPError as e: print('HTTP', e.code)
+except Exception as e: print('FAIL', e)"
 
-# 2. What does the auth chart's VirtualService route?
-oc get virtualservice 005-core-auth-service-virtualservice -o yaml | sed -n '/^spec:/,$p'
-
-
-# 1. Like a browser: a 302 with location pointing to OAM means it works
-curl -sk -o /dev/null -D - -H "Accept: text/html" https://e-ai-cfc.apps.oc6.org.de/ | grep -iE "^(HTTP|location|server)"
-
-# 2. The body: "RBAC: access denied" = cause 4; empty or short text = the filter
-curl -sk https://e-ai-cfc.apps.oc6.org.de/ | head -5
-
-# 3. Authorization on or off, and which service the filter calls
-helm get values bhb-rag | grep -A3 -E "authorization|authentication"
-oc get envoyfilter -o yaml | grep -E "uri:|cluster:|svc|timeout"
-oc get svc | grep -i auth
-
-# 4. Logs while you send one request
-oc logs deploy/chat-system -c istio-proxy --tail=20        # flag UAEX = refused by the login filter
-oc logs deploy/AUTH_DEPLOYMENT --tail=30                   # name from: oc get deploy
-
-# 5. Mesh rules
-oc get authorizationpolicy
-
-
-------------------
-# Is authorization (OPA) on? Which service and port does the filter call?
-helm get values bhb-rag | grep -A3 -E "authorization|authentication"
-
-# Open the page once in the browser, then right away:
-oc logs deploy/chat-system -c istio-proxy --tail=20
-oc logs deploy/AUTH_DEPLOYMENT --tail=30          # name from: oc get deploy
+# 5. Does the auth chart bring its own network or mesh rules?
+helm list
+helm get manifest AUTH_RELEASE | grep "^kind:" | sort | uniq -c
